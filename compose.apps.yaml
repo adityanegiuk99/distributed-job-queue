@@ -1,0 +1,37 @@
+services:
+  api:
+    image: jobqueue-api:local
+    build:
+      context: .
+      args:
+        MODULE: api-service
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/jobqueue
+      DB_USER: jobqueue
+      DB_PASSWORD: local_dev_password
+      REDIS_HOST: redis
+      API_KEY: local-dev-api-key
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+  worker:
+    image: jobqueue-worker:local
+    stop_grace_period: 45s
+    build:
+      context: .
+      args:
+        MODULE: worker-service
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/jobqueue
+      DB_USER: jobqueue
+      DB_PASSWORD: local_dev_password
+      REDIS_HOST: redis
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy

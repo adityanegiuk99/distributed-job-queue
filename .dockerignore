@@ -1,0 +1,8 @@
+**/target
+.m2-cache
+.git
+.terraform
+**/.terraform
+**/*.tfstate*
+**/*.tfvars
+*.log
