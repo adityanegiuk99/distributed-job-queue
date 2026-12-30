@@ -1,0 +1,13 @@
+**/target/
+.m2-cache/
+.idea/
+.vscode/
+*.iml
+.env
+*.log
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfplan
+crash.log
