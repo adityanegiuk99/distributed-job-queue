@@ -73,7 +73,7 @@ public class JobRepository {
     public Optional<Claim> claim(UUID id, String worker, UUID token) {
         List<JobView> rows = jdbc.query("""
             UPDATE jobs SET status = 'RUNNING', attempts = attempts + 1, claim_token = ?,
-              worker_id = ?, lease_expires_at = clock_timestamp() + interval '5 minutes', updated_at = now()
+              worker_id = ?, lease_expires_at = clock_timestamp() + interval '30 seconds', updated_at = now()
             WHERE id = ? AND status IN ('QUEUED', 'RETRYING')
               AND available_at <= now() AND attempts < max_attempts
             RETURNING *
@@ -92,11 +92,68 @@ public class JobRepository {
 
     public boolean fail(UUID id, UUID token, String error) {
         return jdbc.update("""
-            UPDATE jobs SET status = 'DEAD', last_error = ?, claim_token = NULL,
-              worker_id = NULL, lease_expires_at = NULL, completed_at = now(), updated_at = now()
+            UPDATE jobs SET status = CASE WHEN attempts >= max_attempts THEN 'DEAD' ELSE 'RETRYING' END,
+              last_error = ?, claim_token = NULL, worker_id = NULL, lease_expires_at = NULL,
+              completed_at = CASE WHEN attempts >= max_attempts THEN clock_timestamp() ELSE NULL END,
+              available_at = clock_timestamp() + interval '1 millisecond' *
+                (random() * least(60000.0, 1000.0 * power(2.0, least(attempts - 1, 16)))),
+              last_published_at = NULL, updated_at = clock_timestamp()
             WHERE id = ? AND status = 'RUNNING' AND claim_token = ? AND lease_expires_at > clock_timestamp()
             """, error, id, token) == 1;
     }
+
+    public boolean heartbeat(UUID id, UUID token) {
+        return jdbc.update("""
+            UPDATE jobs SET lease_expires_at = clock_timestamp() + interval '30 seconds', updated_at = clock_timestamp()
+            WHERE id = ? AND status = 'RUNNING' AND claim_token = ? AND lease_expires_at > clock_timestamp()
+            """, id, token) == 1;
+    }
+
+    public void workerHeartbeat(String worker) {
+        jdbc.update("UPDATE workers SET last_heartbeat_at = clock_timestamp() WHERE id = ?", worker);
+    }
+
+    public int reapExpired(int limit) {
+        return jdbc.update("""
+            WITH expired AS (
+              SELECT id FROM jobs WHERE status = 'RUNNING' AND lease_expires_at <= clock_timestamp()
+              ORDER BY lease_expires_at LIMIT ? FOR UPDATE SKIP LOCKED
+            )
+            UPDATE jobs j SET status = CASE WHEN j.attempts >= j.max_attempts THEN 'DEAD' ELSE 'RETRYING' END,
+              last_error = 'Lease expired', claim_token = NULL, worker_id = NULL, lease_expires_at = NULL,
+              completed_at = CASE WHEN j.attempts >= j.max_attempts THEN clock_timestamp() ELSE NULL END,
+              available_at = clock_timestamp() + interval '1 millisecond' *
+                (random() * least(60000.0, 1000.0 * power(2.0, least(j.attempts - 1, 16)))),
+              last_published_at = NULL, updated_at = clock_timestamp()
+            FROM expired WHERE j.id = expired.id
+            """, limit);
+    }
+
+    // Reserve a bounded publication batch. A failed push becomes eligible again after 15 seconds.
+    public List<UUID> reservePublications(int limit) {
+        return jdbc.query("""
+            WITH ready AS (
+              SELECT id FROM jobs WHERE status IN ('QUEUED', 'RETRYING') AND available_at <= clock_timestamp()
+                AND attempts < max_attempts
+                AND (last_published_at IS NULL OR last_published_at <= clock_timestamp() - interval '15 seconds')
+              ORDER BY last_published_at NULLS FIRST, available_at, id LIMIT ? FOR UPDATE SKIP LOCKED
+            )
+            UPDATE jobs j SET last_published_at = clock_timestamp() FROM ready WHERE j.id = ready.id RETURNING j.id
+            """, (rs, n) -> rs.getObject("id", UUID.class), limit);
+    }
+
+    public List<java.util.Map<String, Object>> workerSummaries() {
+        return jdbc.queryForList("""
+            SELECT id, status, started_at, last_heartbeat_at,
+              (status = 'ACTIVE' AND last_heartbeat_at > clock_timestamp() - interval '20 seconds') AS live
+            FROM workers ORDER BY started_at DESC LIMIT 200
+            """);
+    }
+
+    public List<java.util.Map<String, Object>> statusCounts() {
+        return jdbc.queryForList("SELECT status, count(*) AS count FROM jobs GROUP BY status ORDER BY status");
+    }
+
     private final RowMapper<JobView> mapper = (rs, n) -> new JobView(
         rs.getObject("id", UUID.class), JobType.valueOf(rs.getString("type")),
         parse(rs.getString("payload")), JobStatus.valueOf(rs.getString("status")),
