@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Job queue dashboard</title>
+  <style>
+    body{font:16px system-ui,sans-serif;max-width:1000px;margin:2rem auto;padding:0 1rem;background:#f5f7fa;color:#172334}
+    section{background:white;border:1px solid #d8e0ea;border-radius:10px;padding:1rem;margin:1rem 0}
+    #counts{display:flex;gap:.7rem;flex-wrap:wrap}.card{background:#eaf1ff;padding:.8rem;border-radius:8px;min-width:100px}
+    strong{display:block;font-size:1.5rem}input,button{font:inherit;padding:.5rem}table{width:100%;border-collapse:collapse;overflow-wrap:anywhere}
+    th,td{text-align:left;padding:.5rem;border-bottom:1px solid #ddd}#message{color:#973b22}
+  </style>
+</head>
+<body>
+  <h1>Job queue</h1>
+  <form id="login"><label>API key <input id="key" type="password" required autocomplete="off"></label> <button>Connect</button></form>
+  <p id="message" role="status">Enter your API key to view queue data.</p>
+  <section><h2>Jobs by status</h2><div id="counts"></div></section>
+  <section><h2>Workers</h2><table><thead><tr><th>ID</th><th>State</th><th>Last heartbeat</th></tr></thead><tbody id="workers"></tbody></table></section>
+  <section><h2>Recent dead jobs</h2><table><thead><tr><th>ID</th><th>Attempts</th><th>Error</th></tr></thead><tbody id="failures"></tbody></table></section>
+  <script>
+    let apiKey = '', timer;
+    const el = id => document.getElementById(id);
+    function rows(target, values) {
+      el(target).replaceChildren(...values.map(row => {
+        const tr = document.createElement('tr');
+        row.forEach(value => {const td = document.createElement('td'); td.textContent = value ?? '—'; tr.append(td)});
+        return tr;
+      }));
+    }
+    async function refresh() {
+      try {
+        const response = await fetch('/dashboard/data', {headers:{'X-API-Key':apiKey}});
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = await response.json();
+        const counts = Object.fromEntries(data.counts.map(x => [x.status,x.count]));
+        el('counts').replaceChildren(...['QUEUED','RUNNING','SUCCEEDED','RETRYING','DEAD'].map(status => {
+          const card = document.createElement('div'); card.className = 'card';
+          const number = document.createElement('strong'); number.textContent = counts[status] ?? 0;
+          card.append(number, document.createTextNode(status)); return card;
+        }));
+        rows('workers',data.workers.map(w => [w.id,w.live ? 'Live' : 'Offline',w.last_heartbeat_at]));
+        rows('failures',data.failures.map(j => [j.id,j.attempts,j.error]));
+        el('message').textContent = `Updated ${new Date().toLocaleTimeString()}`;
+      } catch (error) { el('message').textContent = `Could not load dashboard: ${error.message}`; }
+    }
+    el('login').addEventListener('submit', event => {
+      event.preventDefault(); apiKey = el('key').value; clearInterval(timer); refresh(); timer = setInterval(refresh, 5000);
+    });
+  </script>
+</body>
+</html>
