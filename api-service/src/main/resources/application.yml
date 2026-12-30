@@ -1,9 +1,30 @@
 spring:
+  application:
+    name: job-queue-api
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/jobqueue}
     username: ${DB_USER:jobqueue}
     password: ${DB_PASSWORD:local_dev_password}
   flyway:
     enabled: true
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      timeout: 2s
+queue:
+  key: ${QUEUE_KEY:jobqueue:ids}
+  api-key: ${API_KEY:local-dev-api-key}
+logging:
+  structured:
+    format:
+      console: ecs
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,metrics
 server:
   port: ${PORT:8080}
+  shutdown: graceful

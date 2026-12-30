@@ -1,7 +1,25 @@
 spring:
+  task:
+    scheduling:
+      pool:
+        size: 2
+  application:
+    name: job-queue-worker
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/jobqueue}
     username: ${DB_USER:jobqueue}
     password: ${DB_PASSWORD:local_dev_password}
   flyway:
     enabled: true
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      timeout: 3s
+queue:
+  key: ${QUEUE_KEY:jobqueue:ids}
+logging:
+  structured:
+    format:
+      console: ecs
