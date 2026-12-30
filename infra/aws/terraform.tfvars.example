@@ -1,0 +1,7 @@
+region             = "us-east-1"
+name               = "jobqueue-demo"
+certificate_arn    = "arn:aws:acm:us-east-1:123456789012:certificate/replace-me"
+budget_email       = "replace@example.com"
+monthly_budget_usd = 50
+deploy_services    = false
+worker_count       = 1
